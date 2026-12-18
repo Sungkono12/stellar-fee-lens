@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stellar Fee Lens</title>
+<style>body{font-family:system-ui;margin:2rem auto;max-width:760px;padding:0 1rem;line-height:1.5}
+.card{border:1px solid #ccc;border-radius:12px;padding:1rem;margin:1rem 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1rem}
+.big{font-size:1.6rem;font-weight:700}input{width:100%;padding:.5rem}button{padding:.5rem 1rem}</style></head>
+<body><h1>Stellar Fee Lens</h1>
+<p>Live mainnet fee bids from Horizon. Read-only, no wallet needed.</p>
+<div class="card"><div class="grid" id="bids">Loading fee stats...</div>
+<p id="congestion"></p>
+<label>Operations in your batch <input id="ops" type="number" value="10" min="1"></label>
+<p id="batch"></p></div>
+<div class="card"><h2>Claimable balances</h2>
+<input id="acct" placeholder="Public account G...">
+<button id="lookup">Look up</button><pre id="out"></pre></div>
+<script type="module">
+import { feeBids, batchCostStroops, stroopsToXlm, congestionLabel } from "./fee.js";
+const stats = await (await fetch("https://horizon.stellar.org/fee_stats")).json();
+const b = feeBids(stats);
+const render = () => {
+  document.getElementById("bids").innerHTML =
+    [["Slow p10",b.slow],["Normal p50",b.normal],["Fast p90",b.fast],["Base fee",b.baseFee]]
+    .map(([k,v])=>`<div><div>${k}</div><div class="big">${v}</div><div>stroops / op</div></div>`).join("");
+  document.getElementById("congestion").textContent =
+    `Ledger capacity usage ${(b.capacityUsage*100).toFixed(1)}% (${congestionLabel(b.capacityUsage)}). Max fee charged recently: ${b.max} stroops.`;
+  const ops = Math.max(1, Number(document.getElementById("ops").value)||1);
+  document.getElementById("batch").textContent =
+    `Batch of ${ops} ops at normal bid: ${batchCostStroops(b.normal,ops)} stroops = ${stroopsToXlm(batchCostStroops(b.normal,ops)).toFixed(7)} XLM.`;
+};
+document.getElementById("ops").addEventListener("input", render); render();
+document.getElementById("lookup").onclick = async () => {
+  const acct = document.getElementById("acct").value.trim();
+  const out = document.getElementById("out");
+  if (!/^G[A-Z2-7]{55}$/.test(acct)) { out.textContent = "Enter a valid public account (G...)."; return; }
+  const r = await fetch(`https://horizon.stellar.org/claimable_balances?claimant=${acct}&limit=20`);
+  const j = await r.json();
+  const rows = (j._embedded?.records||[]).map(x=>`${x.amount} ${x.asset} id=${x.id}`);
+  out.textContent = rows.length ? rows.join("\n") : "No claimable balances for this account.";
+};
+</script></body></html>
